@@ -127,6 +127,14 @@ textarea.field-input { resize: vertical; min-height: 80px; line-height: 1.5; }
     <input type="file" id="csv-file-input" accept=".csv" style="display:none">
     <div id="file-chosen"></div>
     <button class="btn btn-teal" id="generate-btn" onclick="startGeneration()" disabled>Generate</button>
+
+    <div style="border-top:1px solid #eee;margin-top:28px;padding-top:24px;">
+      <label class="field-label">BidPath import file</label>
+      <p style="font-size:13px;color:#666;margin-bottom:12px;line-height:1.5;">Turns the same CSV into a file you can import into BidPath.</p>
+      <label class="field-label" for="starting-bid">Starting bid for every lot ($)</label>
+      <input type="number" id="starting-bid" class="field-input" value="5" min="0" step="1" style="max-width:140px;">
+      <button class="btn" id="bp-btn" onclick="downloadBidPathCSV()" disabled>Download BidPath import CSV</button>
+    </div>
   </div>
 </div>
 
@@ -230,6 +238,11 @@ function parseCSV(text) {
   var descIdx = findCol(header, ['description']);
   var catIdx = findCol(header, ['category']);
   var sortIdx = findCol(header, ['sort order', 'sortorder']);
+  var staffIdx = findCol(header, ['staff initials']);
+  var locIdx = findCol(header, ['location']);
+  var consIdx = findCol(header, ['consignor #']);
+  var fulfIdx = findCol(header, ['fulfillment:', 'fulfillment']);
+  function cell(cols, idx) { return idx >= 0 ? (cols[idx] || '').trim() : ''; }
 
   var results = [];
 
@@ -244,6 +257,8 @@ function parseCSV(text) {
         name: cols[nameIdx] || '',
         description: descIdx >= 0 ? stripLogistics(stripHtml(cols[descIdx])) : '',
         category: catIdx >= 0 ? categoryLabel(cols[catIdx]) : '',
+        rawDescription: descIdx >= 0 ? (cols[descIdx] || '') : '',
+        staff: cell(cols, staffIdx), location: cell(cols, locIdx), consignor: cell(cols, consIdx), fulfillment: cell(cols, fulfIdx),
         sort: parseInt(sortIdx >= 0 ? cols[sortIdx] : '9999', 10) || 9999
       });
     }
@@ -284,6 +299,7 @@ function readCSV(file) {
 
 function checkReady() {
   document.getElementById('generate-btn').disabled = !(lots.length > 0);
+  document.getElementById('bp-btn').disabled = !(lots.length > 0);
 }
 
 // ── Generation ──
@@ -296,6 +312,35 @@ function startGeneration() {
   document.getElementById('gen-progress').style.display = 'block';
   document.getElementById('results-area').innerHTML = '';
   generateAuctionCopy('', lots);
+}
+
+// ── BidPath import export ──
+var BP_HEADERS = ["ItemFullNumber", "LotFullNumber", "LotUrl", "GroupId", "LotCategory", "LotName*", "LotDescription", "LotImage", "StartingBid*", "Increment", "Cost", "ReservePrice", "Consignor", "ListingOnly", "BestOffer", "BuyNowAmount", "NoBidding", "SalesTax", "NoTaxOutsideState", "Featured?", "Quantity", "QuantityDigits", "QuantityXMoney", "BuyNowSelectQuantity", "T&C", "Changes", "ItemTaxCountry", "ItemTaxStates", "Location (named, mutually exclusive with detailed location)", "Location address", "Location country", "Location city", "Location county", "Location logo", "Location state", "location zip", "BulkControl", "BulkWinBidDistribution", "BpSetting", "BpRangeCalculation", "SeoMetaTitle", "SeoMetaKeywords", "SeoMetaDescription", "FbOgTitle", "FbOgDescription", "FbOgImageUrl", "GeneralNote", "Returned", "PublishDate", "UnpublishDate", "StartClosingDate", "ConsignorCommissionId", "ConsignorCommissionRanges", "ConsignorCommissionCalculationMethod", "ConsignorSoldFeeId", "ConsignorSoldFeeRanges", "ConsignorSoldFeeCalculationMethod", "ConsignorSoldFeeReference", "ConsignorUnsoldFeeId", "ConsignorUnsoldFeeRanges", "ConsignorUnsoldFeeCalculationMethod", "ConsignorUnsoldFeeReference", "Staff Initials", "Location", "Sort Order", "Consignor #", "Fulfillment:"];
+
+function csvField(v) { return '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"'; }
+
+function downloadBidPathCSV() {
+  if (!lots.length) return;
+  var bid = parseFloat(document.getElementById('starting-bid').value);
+  if (isNaN(bid) || bid < 0) { showSetupError('Enter a starting bid of 0 or more.'); return; }
+  hideSetupError();
+  var out = [BP_HEADERS.map(csvField).join(',')];
+  lots.forEach(function(l) {
+    var row = {
+      'ItemFullNumber': l.lot, 'LotFullNumber': l.lot,
+      'LotName*': l.name, 'LotDescription': l.rawDescription || '',
+      'StartingBid*': bid,
+      'Staff Initials': l.staff, 'Location': l.location, 'Consignor #': l.consignor, 'Fulfillment:': l.fulfillment
+    };
+    out.push(BP_HEADERS.map(function(h) { return csvField(row[h]); }).join(','));
+  });
+  var blob = new Blob([out.join('\n') + '\n'], { type: 'text/csv;charset=utf-8' });
+  var a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = currentFilename.replace(/\.csv$/i, '') + '-bidpath-import.csv';
+  document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  setTimeout(function() { URL.revokeObjectURL(a.href); }, 1000);
+  showToast('BidPath import file downloaded');
 }
 
 // ── Auction description ──
