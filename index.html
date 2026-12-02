@@ -198,6 +198,11 @@ function tokenizeCSV(text) {
   return rows.filter(function(r) { return !(r.length === 1 && r[0].trim() === ''); });
 }
 
+// Drops pickup/logistics notes the cataloging tool tacks onto descriptions, e.g. " | Bring help to carry out it"
+function stripLogistics(str) {
+  return (str || '').replace(/\s*\|\s*(bring|located|pease bring|please bring|will likely|attached to house)[^|]*/gi, '').trim();
+}
+
 function stripHtml(str) {
   return (str || '').replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
 }
@@ -210,12 +215,18 @@ function findCol(header, names) {
   return -1;
 }
 
+// AuctionWriter exports category as a numeric ID (e.g. 1024), which means nothing to the model — drop those, keep real names.
+function categoryLabel(val) {
+  val = (val || '').trim();
+  return /^\d+$/.test(val) ? '' : val;
+}
+
 function parseCSV(text) {
   var rows = tokenizeCSV(text);
   if (!rows.length) return [];
   var header = rows[0].map(function(c) { return c.trim().toLowerCase(); });
-  var nameIdx = findCol(header, ['name']);
-  var lotIdx = findCol(header, ['lot#', 'lot #', 'lot', 'lot number', 'item #']);
+  var nameIdx = findCol(header, ['name', 'title', 'lot title', 'item name']);
+  var lotIdx = findCol(header, ['lot#', 'lot #', 'lot', 'lot number', 'lot no', 'lot no.', 'item #']);
   var descIdx = findCol(header, ['description']);
   var catIdx = findCol(header, ['category']);
   var sortIdx = findCol(header, ['sort order', 'sortorder']);
@@ -231,8 +242,8 @@ function parseCSV(text) {
         item: cols[lotIdx] || '',
         lot: cols[lotIdx] || '',
         name: cols[nameIdx] || '',
-        description: descIdx >= 0 ? stripHtml(cols[descIdx]) : '',
-        category: catIdx >= 0 ? (cols[catIdx] || '') : '',
+        description: descIdx >= 0 ? stripLogistics(stripHtml(cols[descIdx])) : '',
+        category: catIdx >= 0 ? categoryLabel(cols[catIdx]) : '',
         sort: parseInt(sortIdx >= 0 ? cols[sortIdx] : '9999', 10) || 9999
       });
     }
@@ -261,7 +272,7 @@ function readCSV(file) {
   var r = new FileReader();
   r.onload = function(e) {
     lots = parseCSV(e.target.result);
-    if (!lots.length) { showSetupError('No lots found. This tool accepts both BidPath custom exports and AssetTrax CSV exports.'); return; }
+    if (!lots.length) { showSetupError('No lots found. This tool accepts AuctionWriter lot exports, BidPath custom exports, and AssetTrax CSV exports.'); return; }
     hideSetupError();
     var fc = document.getElementById('file-chosen');
     fc.textContent = '✓ ' + file.name + ' — ' + lots.length + ' lots loaded';
