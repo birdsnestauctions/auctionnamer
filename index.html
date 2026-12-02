@@ -225,6 +225,13 @@ function findCol(header, names) {
 
 // AuctionWriter exports category as a numeric ID. Map the four-digit ID to the category name so the model can use it.
 var CATEGORY_NAMES = {"1020": "Antiques", "1001": "Appliances", "1003": "Art", "1004": "Automotive", "1005": "BASKETS!!!", "1006": "Books", "1007": "Camera and Video Equipment (Vintage and Modern)", "1008": "Camping and Outdoor Gear", "1009": "Clocks", "1010": "Clothing & Accessories", "1011": "Coins & Stamps", "1012": "Collectibles & Figures", "1013": "Decor", "1014": "Default", "1016": "Electronics", "1017": "Ephemera", "1018": "Equipment", "1002": "Furniture", "1019": "Glass", "1021": "Gold & Silver", "1022": "Holiday & Seasonal Decor", "1015": "Jewelry", "1023": "Kitchen Goods", "1024": "Lawn and Garden", "1025": "Lighting", "1026": "Linens", "1027": "Lot Sales / Box Lots", "1028": "Maps & Atlases", "1029": "Medical", "1030": "Militaria", "1031": "Music and Media", "1032": "Musical Instruments", "1033": "Nautical", "1034": "Office & Business Equipment", "1035": "Perfume/Cosmetics/Skincare", "1036": "Pottery & Ceramics", "1037": "Prints and Framed Pieces", "1038": "Religious", "1039": "Rugs & Textiles", "1040": "Sewing and Hobbies", "1041": "Sporting Goods & Fitness", "1042": "Storage & Organization", "1043": "Tableware & Fine China", "1044": "Tools, Hardware and Workshop", "1045": "Toys & Games", "1046": "Vintage & Retro"};
+// Exact BidPath category name (includes "Default"), used for the import file
+function categoryFullName(val) {
+  val = (val || '').trim();
+  if (CATEGORY_NAMES[val]) return CATEGORY_NAMES[val];
+  return /^\d+$/.test(val) ? '' : val;
+}
+
 function categoryLabel(val) {
   val = (val || '').trim();
   if (CATEGORY_NAMES[val]) return val === '1014' ? '' : CATEGORY_NAMES[val];
@@ -259,6 +266,7 @@ function parseCSV(text) {
         name: cols[nameIdx] || '',
         description: descIdx >= 0 ? stripLogistics(stripHtml(cols[descIdx])) : '',
         category: catIdx >= 0 ? categoryLabel(cols[catIdx]) : '',
+        categoryName: catIdx >= 0 ? categoryFullName(cols[catIdx]) : '',
         rawDescription: descIdx >= 0 ? (cols[descIdx] || '') : '',
         staff: cell(cols, staffIdx), location: cell(cols, locIdx), consignor: cell(cols, consIdx), fulfillment: cell(cols, fulfIdx),
         sort: parseInt(sortIdx >= 0 ? cols[sortIdx] : '9999', 10) || 9999
@@ -331,6 +339,7 @@ function downloadBidPathCSV() {
     var row = {
       'ItemFullNumber': l.lot, 'LotFullNumber': l.lot,
       'LotName*': l.name, 'LotDescription': l.rawDescription || '',
+      'LotCategory': l.categoryName,
       'StartingBid*': bid,
       'Staff Initials': l.staff, 'Location': l.location, 'Consignor #': l.consignor, 'Fulfillment:': l.fulfillment
     };
