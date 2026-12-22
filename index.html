@@ -349,7 +349,7 @@ function downloadBidPathCSV() {
   var blob = new Blob([out.join('\n') + '\n'], { type: 'text/csv;charset=utf-8' });
   var a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = currentFilename.replace(/\.csv$/i, '') + '-bidpath-import.csv';
+  a.download = 'UPLOAD THIS ONE - ' + currentFilename.replace(/\.csv$/i, '') + '-bidpath-import.csv';
   document.body.appendChild(a); a.click(); document.body.removeChild(a);
   setTimeout(function() { URL.revokeObjectURL(a.href); }, 1000);
   showToast('BidPath import file downloaded');
