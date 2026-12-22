@@ -335,13 +335,14 @@ function downloadBidPathCSV() {
   if (isNaN(bid) || bid < 0) { showSetupError('Enter a starting bid of 0 or more.'); return; }
   hideSetupError();
   var out = [BP_HEADERS.map(csvField).join(',')];
-  lots.forEach(function(l) {
+  // Sort Order is the lot's position in the uploaded file (1, 2, 3...), so the catalog order set in AuctionWriter carries over
+  lots.forEach(function(l, i) {
     var row = {
       'ItemFullNumber': l.lot, 'LotFullNumber': l.lot,
       'LotName*': l.name, 'LotDescription': l.rawDescription || '',
       'LotCategory': l.categoryName,
       'StartingBid*': bid,
-      'Staff Initials': l.staff, 'Location': l.location, 'Consignor #': l.consignor, 'Fulfillment:': l.fulfillment
+      'Staff Initials': l.staff, 'Location': l.location, 'Sort Order': i + 1, 'Consignor #': l.consignor, 'Fulfillment:': l.fulfillment
     };
     out.push(BP_HEADERS.map(function(h) { return csvField(row[h]); }).join(','));
   });
