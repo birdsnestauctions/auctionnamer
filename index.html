@@ -338,7 +338,8 @@ function downloadBidPathCSV() {
   // Sort Order is the lot's position in the uploaded file (1, 2, 3...), so the catalog order set in AuctionWriter carries over
   lots.forEach(function(l, i) {
     var row = {
-      'ItemFullNumber': l.lot, 'LotFullNumber': l.lot,
+      // ItemFullNumber (inventory number) and LotImage stay blank: a reused inventory number makes BidPath attach that old item's photos
+      'LotFullNumber': l.lot,
       'LotName*': l.name, 'LotDescription': l.rawDescription || '',
       'LotCategory': l.categoryName,
       'StartingBid*': bid,
