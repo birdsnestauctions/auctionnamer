@@ -482,7 +482,7 @@ function consignorFor(l) {
 }
 
 function checkConsignors() {
-  var res = { own: 0, who: {}, counts: {}, missing: [], bad: [], codes: [], codeLots: 0, kept: 0, typos: [], alike: [] };
+  var res = { own: 0, who: {}, counts: {}, missing: [], bad: [], codes: [], codeLots: 0, kept: 0, typos: [], alike: [], shared: [] };
   var typed = cleanEmail(document.getElementById('client-email').value);
   lots.forEach(function(l) {
     if (isOwnItem(l)) { res.own++; return; }
@@ -502,9 +502,10 @@ function checkConsignors() {
   found.forEach(function(e, i) {
     var fix = emailSuggestion(e);
     if (fix) res.typos.push([e, fix]);
+    if (consignorMode === 'many' && res.who[e].length > 1) res.shared.push(e);
     found.slice(i + 1).forEach(function(o) { if (editDistance(e, o) === 1) res.alike.push([e, o]); });
   });
-  res.ok = !res.missing.length && !res.bad.length && !res.codes.length && !res.kept && !res.typos.length && !res.alike.length;
+  res.ok = !res.missing.length && !res.bad.length && !res.codes.length && !res.kept && !res.typos.length && !res.alike.length && !res.shared.length;
   return res;
 }
 
@@ -531,6 +532,8 @@ function renderConsignorCheck() {
     html += '<div class="problem"><strong>Check the spelling of ' + esc(t[0]) + '.</strong> Did you mean ' + esc(t[1]) + '?' +
       (t[0] === cleanEmail(document.getElementById('client-email').value) && consignorMode === 'one' ? ' <button type="button" class="btn btn-copy" onclick="useSuggestion()">Use that</button>' : (typedFor(t[0]) ? ' Fix it above.' : ' Fix it in the file you uploaded.')) + '</div>';
   });
+  // Until the payout side can split them by initials, one email in a consignment sale means one combined payout
+  c.shared.forEach(function(e) { html += '<div class="problem"><strong>' + esc(c.who[e].join(' and ')) + ' share this email:</strong> ' + esc(e) + '. Is that right? It\'s fine if they\'re the same person. Two different clients with one email shouldn\'t go in the same consignment sale yet, because their payouts could be combined.</div>'; });
   c.alike.forEach(function(t) { html += '<div class="problem"><strong>These two are almost the same:</strong> ' + esc(t[0]) + ' and ' + esc(t[1]) + '. Is one a typo?</div>'; });
   if (c.bad.length === lots.length && consignorMode === 'one') html += '<div class="problem">That doesn\'t look like a full email yet.</div>';
   else if (c.bad.length) html += '<div class="problem"><strong>Not a proper email on ' + items(c.bad.length) + ', so it will be left blank.</strong> ' + (c.bad.length === 1 ? 'Lot ' : 'Lots ') + lotList(c.bad) + '</div>';
@@ -553,7 +556,7 @@ function askBeforeDownload() {
   if (emails.length) html += '<div>Is every letter right? If BidPath doesn\'t know an email, it makes a new account for it.</div>';
   if (c.own) html += '<div>' + items(c.own) + ' of ours ' + (c.own === 1 ? 'stays' : 'stay') + ' under BNA.</div>';
   if (blank) html += '<div class="problem"><strong>' + items(blank) + (blank === 1 ? ' has' : ' have') + ' no usable email</strong> and won\'t be tied to a client.</div>';
-  if (c.typos.length || c.alike.length || c.kept) html += '<div><strong>There are still warnings above.</strong></div>';
+  if (c.typos.length || c.alike.length || c.shared.length || c.kept) html += '<div><strong>There are still warnings above.</strong></div>';
   html += '<div class="row"><button type="button" class="btn" style="background:#2D6B5E;color:#fff;border-color:#2D6B5E;" onclick="hideConfirm();downloadBidPathCSV();if(consignorMode===\'many\')rememberEmails()">' + (c.ok ? 'Yes, download' : 'Download anyway') + '</button><button type="button" class="btn" onclick="hideConfirm()">Go back and fix</button></div>';
   box.innerHTML = html;
   box.style.display = 'block';
