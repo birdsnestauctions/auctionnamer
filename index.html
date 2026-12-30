@@ -70,6 +70,7 @@ textarea.field-input { resize: vertical; min-height: 80px; line-height: 1.5; }
 #cons-check ul { margin: 4px 0 0 18px; }
 #cons-confirm { display: none; border: 2px solid #2D6B5E; border-radius: 8px; padding: 14px; font-size: 13px; line-height: 1.5; margin-top: 16px; overflow-wrap: anywhere; }
 #cons-confirm .big { font-size: 17px; font-weight: 600; margin: 4px 0; }
+#cons-confirm .blank-warn { background: #fff8f0; border: 1px solid #f5d8a6; border-radius: 6px; padding: 10px 12px; margin-top: 10px; font-size: 14px; color: #7a5000; }
 #cons-confirm .row { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
 #cons-codes { display: none; margin-bottom: 16px; }
 .code-row { border: 1px solid #ddd; border-radius: 8px; padding: 12px 14px; margin-bottom: 10px; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
@@ -552,7 +553,7 @@ function askBeforeDownload() {
   else if (emails.length) html += 'Putting ' + items(n - blank - c.own) + ' under <strong>' + emails.length + ' different emails</strong>, listed above.';
   if (emails.length) html += '<div>Is every letter right? If BidPath doesn\'t know an email, it makes a new account for it.</div>';
   if (c.own) html += '<div>' + items(c.own) + ' of ours ' + (c.own === 1 ? 'stays' : 'stay') + ' under BNA.</div>';
-  if (blank) html += '<div class="problem"><strong>' + items(blank) + (blank === 1 ? ' has' : ' have') + ' no usable email</strong> and won\'t be tied to a client.</div>';
+  if (blank) html += '<div class="blank-warn"><strong>' + items(blank) + (blank === 1 ? ' has' : ' have') + ' no usable email.</strong> BidPath won\'t know whose ' + (blank === 1 ? 'it is' : 'they are') + ', and that will hold up the payout.</div>';
   if (c.typos.length || c.alike.length || c.kept) html += '<div><strong>There are still warnings above.</strong></div>';
   html += '<div class="row"><button type="button" class="btn" style="background:#2D6B5E;color:#fff;border-color:#2D6B5E;" onclick="hideConfirm();downloadBidPathCSV();if(consignorMode===\'many\')rememberEmails()">' + (c.ok ? 'Yes, download' : 'Download anyway') + '</button><button type="button" class="btn" onclick="hideConfirm()">Go back and fix</button></div>';
   box.innerHTML = html;
