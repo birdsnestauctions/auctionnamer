@@ -71,6 +71,13 @@ textarea.field-input { resize: vertical; min-height: 80px; line-height: 1.5; }
 #cons-confirm { display: none; border: 2px solid #2D6B5E; border-radius: 8px; padding: 14px; font-size: 13px; line-height: 1.5; margin-top: 16px; overflow-wrap: anywhere; }
 #cons-confirm .big { font-size: 17px; font-weight: 600; margin: 4px 0; }
 #cons-confirm .row { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
+#cons-codes { display: none; margin-bottom: 16px; }
+.code-row { border: 1px solid #ddd; border-radius: 8px; padding: 12px 14px; margin-bottom: 10px; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.code-row.done { border-color: #b0cec8; background: #f0f8f5; }
+.code-row label { font-weight: 600; font-size: 15px; }
+.code-row .eg { color: #666; margin: 2px 0 8px; }
+.code-row .field-input { margin-bottom: 0; background: #fff; }
+.code-row .remembered { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 8px; color: #7a5000; }
 #cons-check .problem { color: #7a5000; margin-top: 8px; }
 
 /* App */
@@ -153,7 +160,10 @@ textarea.field-input { resize: vertical; min-height: 80px; line-height: 1.5; }
         <input type="email" id="client-email" class="field-input" placeholder="name@example.com" autocomplete="off" oninput="renderConsignorCheck()" style="margin-bottom:8px;">
         <p class="cons-help">Goes on every item. Use the email they sign in to BidPath with. If BidPath doesn't know it, it makes a new account.</p>
       </div>
-      <p class="cons-help" id="cons-many-box" style="display:none;">Each item's consignor email needs to be in AuctionWriter before you export the file. This tool carries those emails over.</p>
+      <div id="cons-many-box" style="display:none;">
+        <p class="cons-help" id="cons-many-help" style="margin-bottom:12px;">Type the email for each set of initials. The initials stay in the file for the catalog.</p>
+        <div id="cons-codes"></div>
+      </div>
       <div id="cons-check" aria-live="polite"></div>
       <button class="btn" id="bp-btn" onclick="askBeforeDownload()" disabled>Download BidPath import CSV</button>
       <div id="cons-confirm" role="alert"></div>
@@ -334,6 +344,7 @@ function readCSV(file) {
     var fc = document.getElementById('file-chosen');
     fc.textContent = '✓ ' + file.name + ' — ' + lots.length + ' lots loaded';
     fc.style.display = 'block';
+    renderCodes();
     // More than one email, or more than one set of initials, means a consignment sale
     var emails = {}, codes = {};
     lots.forEach(function(l) {
@@ -361,7 +372,59 @@ function isOwnItem(l) { return (l.email || '').indexOf('@') < 0 && consignorCode
 
 // Initials or a code sitting where the email should be
 function consignorCode(l) {
-  return [l.email, l.consignor].filter(function(v) { return v && v.indexOf('@') < 0; })[0] || '';
+  return [l.consignor, l.email].filter(function(v) { return v && v.indexOf('@') < 0; })[0] || '';
+}
+
+function codeKey(l) { return consignorCode(l).toUpperCase(); }
+
+// ── Emails typed for each set of initials ──
+var codeEmails = {}; // { 'CB': { email, confirmed } } for the file that's open
+var CODE_STORE = 'bna_consignor_emails';
+// Remembered in this browser only. Client emails must never go in this public repo.
+function rememberedEmails() { try { return JSON.parse(localStorage.getItem(CODE_STORE)) || {}; } catch (e) { return {}; } }
+function rememberEmails() {
+  var saved = rememberedEmails();
+  Object.keys(codeEmails).forEach(function(k) {
+    var c = codeEmails[k];
+    if (c.confirmed && isEmail(c.email)) saved[k] = cleanEmail(c.email);
+  });
+  try { localStorage.setItem(CODE_STORE, JSON.stringify(saved)); } catch (e) {}
+}
+
+function renderCodes() {
+  var groups = {}, saved = rememberedEmails(), box = document.getElementById('cons-codes');
+  codeEmails = {};
+  lots.forEach(function(l) {
+    var k = codeKey(l);
+    if (!k || isOwnItem(l) || isEmail(l.email)) return;
+    (groups[k] = groups[k] || []).push(l);
+  });
+  var keys = Object.keys(groups).sort(function(a, b) { return groups[b].length - groups[a].length; });
+  box.innerHTML = '';
+  keys.forEach(function(k, i) {
+    // An email remembered from last time still needs a yes, because initials can fit more than one person
+    var old = Object.prototype.hasOwnProperty.call(saved, k) ? saved[k] : '';
+    codeEmails[k] = { email: old, confirmed: !old };
+    var row = document.createElement('div');
+    row.className = 'code-row';
+    row.innerHTML = '<label for="code-' + i + '">' + esc(k) + '</label> &middot; ' + items(groups[k].length) +
+      '<div class="eg">' + groups[k].slice(0, 3).map(function(l) { return esc(l.name); }).join('; ') + (groups[k].length > 3 ? '...' : '') + '</div>' +
+      '<input type="email" class="field-input" id="code-' + i + '" placeholder="Email for ' + esc(k) + '" autocomplete="off">' +
+      '<div class="remembered" style="display:none;">Used last time for ' + esc(k) + '. Same person? <button type="button" class="btn btn-copy">Yes, same person</button></div>';
+    var input = row.querySelector('input'), ask = row.querySelector('.remembered');
+    function paint() {
+      ask.style.display = codeEmails[k].confirmed ? 'none' : 'flex';
+      row.classList.toggle('done', codeEmails[k].confirmed && isEmail(codeEmails[k].email));
+      renderConsignorCheck();
+    }
+    input.value = old;
+    input.addEventListener('input', function() { codeEmails[k] = { email: input.value, confirmed: true }; paint(); });
+    ask.querySelector('button').addEventListener('click', function() { codeEmails[k].confirmed = true; paint(); });
+    ask.style.display = old ? 'flex' : 'none';
+    box.appendChild(row);
+  });
+  box.style.display = keys.length ? 'block' : 'none';
+  document.getElementById('cons-many-help').style.display = keys.length ? 'block' : 'none';
 }
 
 // Edits needed to turn one word into the other, counting a swap of two neighbors as one
@@ -411,23 +474,28 @@ function setConsignorMode(mode) {
 // Bird's Nest's own items must say exactly BNA: the payout tool uses that to give them no payout
 function consignorFor(l) {
   if (isOwnItem(l)) return 'BNA';
-  if ((l.email || '').indexOf('@') >= 0) return cleanEmail(l.email);
-  return consignorMode === 'one' ? cleanEmail(document.getElementById('client-email').value) : (l.email || '');
+  if (isEmail(l.email)) return cleanEmail(l.email);
+  var own = (l.email || '').indexOf('@') >= 0 ? cleanEmail(l.email) : '';
+  if (consignorMode === 'one') return cleanEmail(document.getElementById('client-email').value) || own;
+  var c = codeEmails[codeKey(l)];
+  return (c && c.confirmed && cleanEmail(c.email)) || own;
 }
 
 function checkConsignors() {
-  var res = { own: 0, counts: {}, missing: [], bad: [], codes: [], kept: 0, typos: [], alike: [] };
+  var res = { own: 0, who: {}, counts: {}, missing: [], bad: [], codes: [], codeLots: 0, kept: 0, typos: [], alike: [] };
   var typed = cleanEmail(document.getElementById('client-email').value);
   lots.forEach(function(l) {
     if (isOwnItem(l)) { res.own++; return; }
     var e = consignorFor(l);
-    if (!e || e.indexOf('@') < 0) {
-      if (consignorMode === 'many' && consignorCode(l)) res.codes.push(l.lot);
-      else (e ? res.bad : res.missing).push(l.lot);
+    if (!e) {
+      if (consignorMode === 'many' && consignorCode(l)) { if (res.codes.indexOf(codeKey(l)) < 0) res.codes.push(codeKey(l)); res.codeLots++; }
+      else res.missing.push(l.lot);
       return;
     }
     if (!isEmail(e)) { res.bad.push(l.lot); return; }
     res.counts[e] = (res.counts[e] || 0) + 1;
+    var who = res.who[e] = res.who[e] || [];
+    if (consignorCode(l) && who.indexOf(codeKey(l)) < 0) who.push(codeKey(l));
     if (consignorMode === 'one' && typed && e !== typed) res.kept++;
   });
   var found = Object.keys(res.counts);
@@ -440,6 +508,7 @@ function checkConsignors() {
   return res;
 }
 
+function typedFor(e) { return Object.keys(codeEmails).some(function(k) { return cleanEmail(codeEmails[k].email) === e; }); }
 function lotList(a) { return esc(a.slice(0, 15).join(', ')) + (a.length > 15 ? ' and ' + (a.length - 15) + ' more' : ''); }
 function items(n) { return n + (n === 1 ? ' item' : ' items'); }
 
@@ -451,16 +520,16 @@ function renderConsignorCheck() {
   var c = checkConsignors(), emails = Object.keys(c.counts), html = '';
   if (emails.length) {
     html += '<strong>Items per email</strong><ul>' + emails.sort(function(a, b) { return c.counts[b] - c.counts[a]; }).map(function(e) {
-      return '<li>' + esc(e) + ': ' + items(c.counts[e]) + '</li>';
+      return '<li>' + esc(e) + ': ' + items(c.counts[e]) + (c.who[e].length ? ' (' + esc(c.who[e].join(', ')) + ')' : '') + '</li>';
     }).join('') + '</ul>';
   }
   if (c.own) html += '<div><strong>Bird\'s Nest\'s own items (BNA):</strong> ' + items(c.own) + '</div>';
   if (c.missing.length === lots.length && consignorMode === 'one') html += '<div class="problem">Enter the client\'s email to put it on all ' + items(lots.length) + '.</div>';
-  else if (c.missing.length) html += '<div class="problem"><strong>No email on ' + items(c.missing.length) + '.</strong> ' + (c.missing.length === 1 ? 'Lot ' : 'Lots ') + lotList(c.missing) + '</div>';
-  if (c.codes.length) html += '<div class="problem"><strong>Only initials, no email, on ' + items(c.codes.length) + '.</strong> ' + (c.codes.length === 1 ? 'Lot ' : 'Lots ') + lotList(c.codes) + '</div>';
+  else if (c.missing.length) html += '<div class="problem"><strong>' + (consignorMode === 'many' ? 'No initials and no email' : 'No email') + ' on ' + items(c.missing.length) + '.</strong> ' + (c.missing.length === 1 ? 'Lot ' : 'Lots ') + lotList(c.missing) + '</div>';
+  if (c.codes.length) html += '<div class="problem"><strong>Still need an email for ' + esc(c.codes.join(', ')) + '</strong> (' + items(c.codeLots) + ').</div>';
   c.typos.forEach(function(t) {
     html += '<div class="problem"><strong>Check the spelling of ' + esc(t[0]) + '.</strong> Did you mean ' + esc(t[1]) + '?' +
-      (t[0] === cleanEmail(document.getElementById('client-email').value) && consignorMode === 'one' ? ' <button type="button" class="btn btn-copy" onclick="useSuggestion()">Use that</button>' : ' Fix it in AuctionWriter and export again.') + '</div>';
+      (t[0] === cleanEmail(document.getElementById('client-email').value) && consignorMode === 'one' ? ' <button type="button" class="btn btn-copy" onclick="useSuggestion()">Use that</button>' : (typedFor(t[0]) ? ' Fix it above.' : ' Fix it in the file you uploaded.')) + '</div>';
   });
   c.alike.forEach(function(t) { html += '<div class="problem"><strong>These two are almost the same:</strong> ' + esc(t[0]) + ' and ' + esc(t[1]) + '. Is one a typo?</div>'; });
   if (c.bad.length === lots.length && consignorMode === 'one') html += '<div class="problem">That doesn\'t look like a full email yet.</div>';
@@ -478,14 +547,14 @@ function hideConfirm() { document.getElementById('cons-confirm').style.display =
 function askBeforeDownload() {
   if (!lots.length) return;
   var c = checkConsignors(), emails = Object.keys(c.counts), n = lots.length, box = document.getElementById('cons-confirm');
-  var blank = c.missing.length + c.bad.length + c.codes.length, html = '';
+  var blank = c.missing.length + c.bad.length + c.codeLots, html = '';
   if (emails.length === 1) html += 'Putting ' + items(c.counts[emails[0]]) + ' under:<div class="big">' + esc(emails[0]) + '</div>';
   else if (emails.length) html += 'Putting ' + items(n - blank - c.own) + ' under <strong>' + emails.length + ' different emails</strong>, listed above.';
   if (emails.length) html += '<div>Is every letter right? If BidPath doesn\'t know an email, it makes a new account for it.</div>';
   if (c.own) html += '<div>' + items(c.own) + ' of ours ' + (c.own === 1 ? 'stays' : 'stay') + ' under BNA.</div>';
   if (blank) html += '<div class="problem"><strong>' + items(blank) + (blank === 1 ? ' has' : ' have') + ' no usable email</strong> and won\'t be tied to a client.</div>';
   if (c.typos.length || c.alike.length || c.kept) html += '<div><strong>There are still warnings above.</strong></div>';
-  html += '<div class="row"><button type="button" class="btn" style="background:#2D6B5E;color:#fff;border-color:#2D6B5E;" onclick="hideConfirm();downloadBidPathCSV()">' + (c.ok ? 'Yes, download' : 'Download anyway') + '</button><button type="button" class="btn" onclick="hideConfirm()">Go back and fix</button></div>';
+  html += '<div class="row"><button type="button" class="btn" style="background:#2D6B5E;color:#fff;border-color:#2D6B5E;" onclick="hideConfirm();downloadBidPathCSV();if(consignorMode===\'many\')rememberEmails()">' + (c.ok ? 'Yes, download' : 'Download anyway') + '</button><button type="button" class="btn" onclick="hideConfirm()">Go back and fix</button></div>';
   box.innerHTML = html;
   box.style.display = 'block';
   box.scrollIntoView({ block: 'nearest' });
@@ -615,7 +684,7 @@ function goBack() {
   document.getElementById('app-screen').style.display = 'none';
   document.getElementById('setup-screen').style.display = 'flex';
   document.getElementById('results-area').innerHTML = '';
-  lots = []; document.getElementById('client-email').value = ''; setConsignorMode('one'); document.getElementById('file-chosen').style.display = 'none';
+  lots = []; document.getElementById('client-email').value = ''; renderCodes(); setConsignorMode('one'); document.getElementById('file-chosen').style.display = 'none';
   checkReady();
 }
 function showSetupError(msg) { var el=document.getElementById('setup-error'); el.textContent=msg; el.style.display='block'; }
