@@ -338,7 +338,7 @@ function readCSV(file) {
     var emails = {}, codes = {};
     lots.forEach(function(l) {
       if (isEmail(l.email)) emails[cleanEmail(l.email)] = 1;
-      if (consignorCode(l)) codes[consignorCode(l).toUpperCase()] = 1;
+      if (consignorCode(l) && !isOwnItem(l)) codes[consignorCode(l).toUpperCase()] = 1;
     });
     setConsignorMode(Object.keys(emails).length > 1 || Object.keys(codes).length > 1 ? 'many' : 'one');
     checkReady();
@@ -356,6 +356,8 @@ function checkReady() {
 var consignorMode = 'one';
 function cleanEmail(v) { return (v || '').trim().toLowerCase(); }
 function isEmail(v) { return /^[^\s@,;<>"]+@[^\s@,;<>"]+\.[a-z]{2,}$/i.test((v || '').trim()); }
+
+function isOwnItem(l) { return (l.email || '').indexOf('@') < 0 && consignorCode(l).toUpperCase() === 'BNA'; }
 
 // Initials or a code sitting where the email should be
 function consignorCode(l) {
@@ -406,15 +408,18 @@ function setConsignorMode(mode) {
 }
 
 // The email that goes in the import file for one lot. An email already on the lot is always kept.
+// Bird's Nest's own items must say exactly BNA: the payout tool uses that to give them no payout
 function consignorFor(l) {
+  if (isOwnItem(l)) return 'BNA';
   if ((l.email || '').indexOf('@') >= 0) return cleanEmail(l.email);
   return consignorMode === 'one' ? cleanEmail(document.getElementById('client-email').value) : (l.email || '');
 }
 
 function checkConsignors() {
-  var res = { counts: {}, missing: [], bad: [], codes: [], kept: 0, typos: [], alike: [] };
+  var res = { own: 0, counts: {}, missing: [], bad: [], codes: [], kept: 0, typos: [], alike: [] };
   var typed = cleanEmail(document.getElementById('client-email').value);
   lots.forEach(function(l) {
+    if (isOwnItem(l)) { res.own++; return; }
     var e = consignorFor(l);
     if (!e || e.indexOf('@') < 0) {
       if (consignorMode === 'many' && consignorCode(l)) res.codes.push(l.lot);
@@ -449,6 +454,7 @@ function renderConsignorCheck() {
       return '<li>' + esc(e) + ': ' + items(c.counts[e]) + '</li>';
     }).join('') + '</ul>';
   }
+  if (c.own) html += '<div><strong>Bird\'s Nest\'s own items (BNA):</strong> ' + items(c.own) + '</div>';
   if (c.missing.length === lots.length && consignorMode === 'one') html += '<div class="problem">Enter the client\'s email to put it on all ' + items(lots.length) + '.</div>';
   else if (c.missing.length) html += '<div class="problem"><strong>No email on ' + items(c.missing.length) + '.</strong> ' + (c.missing.length === 1 ? 'Lot ' : 'Lots ') + lotList(c.missing) + '</div>';
   if (c.codes.length) html += '<div class="problem"><strong>Only initials, no email, on ' + items(c.codes.length) + '.</strong> ' + (c.codes.length === 1 ? 'Lot ' : 'Lots ') + lotList(c.codes) + '</div>';
@@ -474,8 +480,9 @@ function askBeforeDownload() {
   var c = checkConsignors(), emails = Object.keys(c.counts), n = lots.length, box = document.getElementById('cons-confirm');
   var blank = c.missing.length + c.bad.length + c.codes.length, html = '';
   if (emails.length === 1) html += 'Putting ' + items(c.counts[emails[0]]) + ' under:<div class="big">' + esc(emails[0]) + '</div>';
-  else if (emails.length) html += 'Putting ' + items(n - blank) + ' under <strong>' + emails.length + ' different emails</strong>, listed above.';
+  else if (emails.length) html += 'Putting ' + items(n - blank - c.own) + ' under <strong>' + emails.length + ' different emails</strong>, listed above.';
   if (emails.length) html += '<div>Is every letter right? If BidPath doesn\'t know an email, it makes a new account for it.</div>';
+  if (c.own) html += '<div>' + items(c.own) + ' of ours ' + (c.own === 1 ? 'stays' : 'stay') + ' under BNA.</div>';
   if (blank) html += '<div class="problem"><strong>' + items(blank) + (blank === 1 ? ' has' : ' have') + ' no usable email</strong> and won\'t be tied to a client.</div>';
   if (c.typos.length || c.alike.length || c.kept) html += '<div><strong>There are still warnings above.</strong></div>';
   html += '<div class="row"><button type="button" class="btn" style="background:#2D6B5E;color:#fff;border-color:#2D6B5E;" onclick="hideConfirm();downloadBidPathCSV()">' + (c.ok ? 'Yes, download' : 'Download anyway') + '</button><button type="button" class="btn" onclick="hideConfirm()">Go back and fix</button></div>';
@@ -516,7 +523,7 @@ function downloadBidPathCSV() {
       'LotName*': l.name, 'LotDescription': l.rawDescription || '',
       'LotCategory': l.categoryName,
       // Only proper emails go in: BidPath may create a new account for anything it doesn't recognize
-      'Consignor': isEmail(consignorFor(l)) ? consignorFor(l) : '',
+      'Consignor': isOwnItem(l) || isEmail(consignorFor(l)) ? consignorFor(l) : '',
       'StartingBid*': bid,
       'Staff Initials': l.staff, 'Location': l.location, 'Sort Order': i + 1, 'Consignor #': (l.consignor || '').indexOf('@') >= 0 ? '' : l.consignor, 'Fulfillment:': l.fulfillment
     };
