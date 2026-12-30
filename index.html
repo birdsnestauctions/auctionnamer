@@ -68,6 +68,9 @@ textarea.field-input { resize: vertical; min-height: 80px; line-height: 1.5; }
 #cons-check { display: none; background: #f0f8f5; border: 1px solid #b0cec8; border-radius: 8px; padding: 12px 14px; font-size: 13px; line-height: 1.5; margin-bottom: 16px; overflow-wrap: anywhere; }
 #cons-check.warn { background: #fff8f0; border-color: #f5d8a6; }
 #cons-check ul { margin: 4px 0 0 18px; }
+#cons-confirm { display: none; border: 2px solid #2D6B5E; border-radius: 8px; padding: 14px; font-size: 13px; line-height: 1.5; margin-top: 16px; overflow-wrap: anywhere; }
+#cons-confirm .big { font-size: 17px; font-weight: 600; margin: 4px 0; }
+#cons-confirm .row { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
 #cons-check .problem { color: #7a5000; margin-top: 8px; }
 
 /* App */
@@ -148,11 +151,12 @@ textarea.field-input { resize: vertical; min-height: 80px; line-height: 1.5; }
       <div id="cons-one-box">
         <label class="field-label" for="client-email">Client's email</label>
         <input type="email" id="client-email" class="field-input" placeholder="name@example.com" autocomplete="off" oninput="renderConsignorCheck()" style="margin-bottom:8px;">
-        <p class="cons-help">Goes on every item. Use the same email as the client's BidPath account.</p>
+        <p class="cons-help">Goes on every item. Use the same email as the client's BidPath account. If BidPath doesn't know the email, it makes a new account.</p>
       </div>
       <p class="cons-help" id="cons-many-box" style="display:none;">Each item's consignor email needs to be in AuctionWriter before you export the file. This tool carries those emails over.</p>
       <div id="cons-check" aria-live="polite"></div>
-      <button class="btn" id="bp-btn" onclick="downloadBidPathCSV()" disabled>Download BidPath import CSV</button>
+      <button class="btn" id="bp-btn" onclick="askBeforeDownload()" disabled>Download BidPath import CSV</button>
+      <div id="cons-confirm" role="alert"></div>
     </div>
   </div>
 </div>
@@ -330,9 +334,13 @@ function readCSV(file) {
     var fc = document.getElementById('file-chosen');
     fc.textContent = '✓ ' + file.name + ' — ' + lots.length + ' lots loaded';
     fc.style.display = 'block';
-    var emails = {};
-    lots.forEach(function(l) { if (isEmail(l.email)) emails[cleanEmail(l.email)] = 1; });
-    setConsignorMode(Object.keys(emails).length > 1 ? 'many' : 'one');
+    // More than one email, or more than one set of initials, means a consignment sale
+    var emails = {}, codes = {};
+    lots.forEach(function(l) {
+      if (isEmail(l.email)) emails[cleanEmail(l.email)] = 1;
+      if (consignorCode(l)) codes[consignorCode(l).toUpperCase()] = 1;
+    });
+    setConsignorMode(Object.keys(emails).length > 1 || Object.keys(codes).length > 1 ? 'many' : 'one');
     checkReady();
   };
   r.readAsText(file);
@@ -348,6 +356,43 @@ function checkReady() {
 var consignorMode = 'one';
 function cleanEmail(v) { return (v || '').trim().toLowerCase(); }
 function isEmail(v) { return /^[^\s@,;<>"]+@[^\s@,;<>"]+\.[a-z]{2,}$/i.test((v || '').trim()); }
+
+// Initials or a code sitting where the email should be
+function consignorCode(l) {
+  return [l.email, l.consignor].filter(function(v) { return v && v.indexOf('@') < 0; })[0] || '';
+}
+
+// Edits needed to turn one word into the other, counting a swap of two neighbors as one
+function editDistance(a, b) {
+  var d = [];
+  for (var i = 0; i <= a.length; i++) {
+    d[i] = [i];
+    for (var j = 1; j <= b.length; j++) {
+      if (!i) { d[0][j] = j; continue; }
+      d[i][j] = Math.min(d[i-1][j] + 1, d[i][j-1] + 1, d[i-1][j-1] + (a[i-1] === b[j-1] ? 0 : 1));
+      if (i > 1 && j > 1 && a[i-1] === b[j-2] && a[i-2] === b[j-1]) d[i][j] = Math.min(d[i][j], d[i-2][j-2] + 1);
+    }
+  }
+  return d[a.length][b.length];
+}
+
+var COMMON_DOMAINS = ['gmail.com', 'yahoo.com', 'hotmail.com', 'outlook.com', 'icloud.com', 'aol.com', 'comcast.net', 'verizon.net'];
+var REAL_LOOKALIKES = ['ymail.com', 'mail.com', 'email.com', 'aim.com', 'aon.com', 'aol.co', 'yahoo.ca', 'yahoo.co'];
+// "jane@gmial.com" gives "jane@gmail.com"; an address that looks fine gives ''
+function emailSuggestion(e) {
+  var at = e.lastIndexOf('@'), dom = e.slice(at + 1);
+  if (COMMON_DOMAINS.indexOf(dom) >= 0 || REAL_LOOKALIKES.indexOf(dom) >= 0) return '';
+  var hit = COMMON_DOMAINS.filter(function(c) { return editDistance(dom, c) === 1; })[0] ||
+    COMMON_DOMAINS.filter(function(c) { return c.length > 8 && editDistance(dom, c) === 2; })[0];
+  if (hit) return e.slice(0, at + 1) + hit;
+  return /\.(con|cmo|ocm|comm|vom|xom)$/.test(dom) ? e.replace(/\.[a-z]+$/, '.com') : '';
+}
+
+function useSuggestion() {
+  var el = document.getElementById('client-email');
+  el.value = emailSuggestion(cleanEmail(el.value)) || el.value;
+  renderConsignorCheck();
+}
 
 function setConsignorMode(mode) {
   consignorMode = mode;
@@ -367,16 +412,26 @@ function consignorFor(l) {
 }
 
 function checkConsignors() {
-  var res = { counts: {}, missing: [], bad: [], kept: 0 };
+  var res = { counts: {}, missing: [], bad: [], codes: [], kept: 0, typos: [], alike: [] };
   var typed = cleanEmail(document.getElementById('client-email').value);
   lots.forEach(function(l) {
     var e = consignorFor(l);
-    if (!e) { res.missing.push(l.lot); return; }
+    if (!e || e.indexOf('@') < 0) {
+      if (consignorMode === 'many' && consignorCode(l)) res.codes.push(l.lot);
+      else (e ? res.bad : res.missing).push(l.lot);
+      return;
+    }
     if (!isEmail(e)) { res.bad.push(l.lot); return; }
     res.counts[e] = (res.counts[e] || 0) + 1;
     if (consignorMode === 'one' && typed && e !== typed) res.kept++;
   });
-  res.ok = !res.missing.length && !res.bad.length && !res.kept;
+  var found = Object.keys(res.counts);
+  found.forEach(function(e, i) {
+    var fix = emailSuggestion(e);
+    if (fix) res.typos.push([e, fix]);
+    found.slice(i + 1).forEach(function(o) { if (editDistance(e, o) === 1) res.alike.push([e, o]); });
+  });
+  res.ok = !res.missing.length && !res.bad.length && !res.codes.length && !res.kept && !res.typos.length && !res.alike.length;
   return res;
 }
 
@@ -386,6 +441,7 @@ function items(n) { return n + (n === 1 ? ' item' : ' items'); }
 function renderConsignorCheck() {
   var box = document.getElementById('cons-check'), btn = document.getElementById('bp-btn');
   btn.textContent = 'Download BidPath import CSV';
+  hideConfirm();
   if (!lots.length) { box.style.display = 'none'; return; }
   var c = checkConsignors(), emails = Object.keys(c.counts), html = '';
   if (emails.length) {
@@ -395,6 +451,12 @@ function renderConsignorCheck() {
   }
   if (c.missing.length === lots.length && consignorMode === 'one') html += '<div class="problem">Enter the client\'s email to put it on all ' + items(lots.length) + '.</div>';
   else if (c.missing.length) html += '<div class="problem"><strong>No email on ' + items(c.missing.length) + '.</strong> ' + (c.missing.length === 1 ? 'Lot ' : 'Lots ') + lotList(c.missing) + '</div>';
+  if (c.codes.length) html += '<div class="problem"><strong>Only initials, no email, on ' + items(c.codes.length) + '.</strong> ' + (c.codes.length === 1 ? 'Lot ' : 'Lots ') + lotList(c.codes) + '</div>';
+  c.typos.forEach(function(t) {
+    html += '<div class="problem"><strong>Check the spelling of ' + esc(t[0]) + '.</strong> Did you mean ' + esc(t[1]) + '?' +
+      (t[0] === cleanEmail(document.getElementById('client-email').value) && consignorMode === 'one' ? ' <button type="button" class="btn btn-copy" onclick="useSuggestion()">Use that</button>' : ' Fix it in AuctionWriter and export again.') + '</div>';
+  });
+  c.alike.forEach(function(t) { html += '<div class="problem"><strong>These two are almost the same:</strong> ' + esc(t[0]) + ' and ' + esc(t[1]) + '. Is one a typo?</div>'; });
   if (c.bad.length === lots.length && consignorMode === 'one') html += '<div class="problem">That doesn\'t look like a full email yet.</div>';
   else if (c.bad.length) html += '<div class="problem"><strong>Not a proper email on ' + items(c.bad.length) + ', so it will be left blank.</strong> ' + (c.bad.length === 1 ? 'Lot ' : 'Lots ') + lotList(c.bad) + '</div>';
   if (c.kept) html += '<div class="problem"><strong>' + items(c.kept) + ' already had a different email in the file.</strong> Those were kept, not replaced.</div>';
@@ -402,6 +464,24 @@ function renderConsignorCheck() {
   box.className = c.ok ? '' : 'warn';
   box.style.display = 'block';
   if (!c.ok) btn.textContent = 'Download anyway';
+}
+
+function hideConfirm() { document.getElementById('cons-confirm').style.display = 'none'; }
+
+// BidPath makes a new account for an email it doesn't know, so a person reads the emails back before the file downloads
+function askBeforeDownload() {
+  if (!lots.length) return;
+  var c = checkConsignors(), emails = Object.keys(c.counts), n = lots.length, box = document.getElementById('cons-confirm');
+  var blank = c.missing.length + c.bad.length + c.codes.length, html = '';
+  if (emails.length === 1) html += 'Putting ' + items(c.counts[emails[0]]) + ' under:<div class="big">' + esc(emails[0]) + '</div>';
+  else if (emails.length) html += 'Putting ' + items(n - blank) + ' under <strong>' + emails.length + ' different emails</strong>, listed above.';
+  if (emails.length) html += '<div>Is every letter right? If BidPath doesn\'t know an email, it makes a new account for it.</div>';
+  if (blank) html += '<div class="problem"><strong>' + items(blank) + (blank === 1 ? ' has' : ' have') + ' no usable email</strong> and won\'t be tied to a client.</div>';
+  if (c.typos.length || c.alike.length || c.kept) html += '<div><strong>There are still warnings above.</strong></div>';
+  html += '<div class="row"><button type="button" class="btn" style="background:#2D6B5E;color:#fff;border-color:#2D6B5E;" onclick="hideConfirm();downloadBidPathCSV()">' + (c.ok ? 'Yes, download' : 'Download anyway') + '</button><button type="button" class="btn" onclick="hideConfirm()">Go back and fix</button></div>';
+  box.innerHTML = html;
+  box.style.display = 'block';
+  box.scrollIntoView({ block: 'nearest' });
 }
 
 // ── Generation ──
