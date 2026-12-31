@@ -539,6 +539,8 @@ function downloadBidPathCSV() {
 }
 
 // ── Auction description ──
+// Added to the end of every description. Whoever posts the auction swaps the [PLACEHOLDERS] for the real details, like [TOWN] in the headline
+var DESC_FOOTER = 'Pick up is [DAY, MONTH DATE], [START TIME]-[END TIME] in [TOWN, STATE].\n\nYes, we ship! Look for the shipping fulfillment indicator.';
 function generateAuctionCopy(apiKey, allLots) {
   var lotList = allLots.map(function(l) {
     var line = '[Lot ' + l.lot + '] ' + l.name;
@@ -570,7 +572,7 @@ function generateAuctionCopy(apiKey, allLots) {
       '<div class="copy-label" style="margin-bottom:6px;">Headline <button class="btn btn-copy" onclick="copyText(this,\'auction-headline-text\')">Copy</button></div>' +
       '<div class="newsletter-text" id="auction-headline-text" style="margin-bottom:14px;font-weight:500;">' + esc(parsed.headline || '') + '</div>' +
       '<div class="copy-label" style="margin-bottom:6px;">Description <button class="btn btn-copy" onclick="copyText(this,\'auction-desc-text\')">Copy</button></div>' +
-      '<div class="newsletter-text" id="auction-desc-text">' + esc(parsed.description || '') + '</div>' +
+      '<div class="newsletter-text" id="auction-desc-text">' + esc((parsed.description ? parsed.description.trim() + '\n\n' : '') + DESC_FOOTER) + '</div>' +
       '</div>';
     results.appendChild(resultCard);
     document.getElementById('gen-progress').style.display = 'none';
